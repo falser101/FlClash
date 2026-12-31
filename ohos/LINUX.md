@@ -98,41 +98,137 @@ flutter pub get
 
 没跑过这次 `pub get` 就执行 `dart tool/ohos.dart`，会报 `Couldn't resolve the package 'path'`。
 
-## 5. 签名文件
+## 5. 新建调试证书
 
-`ohos/signing.local.json` 被 git 忽略，家里要自己放。路径相对 `ohos/`，也可以写绝对路径。安装时的 `device` 必须是 `hdc list targets` 打出来的那一行，不要猜。
+不要用以前的 `kettu-debug.p12`、`app-chain.cer` 或 `debug-profile.p7b`。那些绑的是别的包名和另一台设备。应用密钥要新做一把。SDK 里的 `OpenHarmony.p12` 只用来给这把新钥匙签发证书、并给 Profile 签名，不要把它当成应用自己的 keystore。
 
-口令文件只有一行，keystore 和密钥别名用同一个口令。文件权限设成 `600`。
-
-调试 Profile 的包名必须和 `bundleName` 一致，里面的设备 UDID 必须等于：
+手机先连上。Profile 里要写这台机器的 UDID，换手机就要重新签 Profile，密钥可以留着。
 
 ```bash
+hdc tconn 192.168.x.x:端口
 hdc shell bm get --udid
 ```
 
-这台机器上的调试 Profile 包名是 `sh.kettu.harmonyos`，不是仓库默认的 `com.follow.clash`。构建拷贝会按 `bundleName` 改包名。另一套 `sh.kettu.github` 的证书和 Profile 不能拿来签这个包。
+输出里取那一行十六进制，不要把 `udid of current device is :` 这句放进去。
 
-证书文件要证书链，不能只给叶子证书。只给叶子时签名工具报：
+下面这组命令在空目录里生成新钥匙、证书链和调试 Profile。包名用仓库里的 `com.follow.clash`。`APP_PASS` 自己定，口令文件只有这一行。SDK 样本库的口令是公开的 `123456`，只用于签发，不要写成应用口令。
+
+`root.cer` 和 `sub.cer` 必须是 `keytool` 导出的 DER。把 PEM 传给 `generate-app-cert` 会报 `ERROR: 11012005 Not support file`。
+
+```bash
+export SIGN_DIR="$HOME/flclash-ohos-sign"
+export BUNDLE=com.follow.clash
+export APP_PASS='自己定的口令'
+export SDK_PASS=123456
+export UDID='上面 bm get --udid 的那一行'
+mkdir -p "$SIGN_DIR"
+chmod 700 "$SIGN_DIR"
+printf '%s\n' "$APP_PASS" > "$SIGN_DIR/password"
+chmod 600 "$SIGN_DIR/password"
+
+LIB="$HOS_SDK_HOME/default/openharmony/toolchains/lib"
+JAR="$LIB/hap-sign-tool.jar"
+SDK_KS="$LIB/OpenHarmony.p12"
+
+keytool -exportcert -keystore "$SDK_KS" -storetype PKCS12 -storepass "$SDK_PASS" \
+  -alias "openharmony application root ca" -file "$SIGN_DIR/root.cer"
+keytool -exportcert -keystore "$SDK_KS" -storetype PKCS12 -storepass "$SDK_PASS" \
+  -alias "openharmony application ca" -file "$SIGN_DIR/sub.cer"
+
+java -jar "$JAR" generate-keypair \
+  -keyAlias flclash-debug -keyPwd "$APP_PASS" \
+  -keyAlg ECC -keySize NIST-P-256 \
+  -keystoreFile "$SIGN_DIR/flclash-debug.p12" -keystorePwd "$APP_PASS"
+
+java -jar "$JAR" generate-app-cert \
+  -keyAlias flclash-debug -keyPwd "$APP_PASS" \
+  -issuer "C=CN,O=OpenHarmony,OU=OpenHarmony Team,CN=OpenHarmony Application CA" \
+  -issuerKeyAlias "openharmony application ca" -issuerKeyPwd "$SDK_PASS" \
+  -issuerKeystoreFile "$SDK_KS" -issuerKeystorePwd "$SDK_PASS" \
+  -subject "C=CN,O=FlClash,OU=FlClash,CN=FlClash Debug" \
+  -validity 365 -signAlg SHA256withECDSA \
+  -keystoreFile "$SIGN_DIR/flclash-debug.p12" -keystorePwd "$APP_PASS" \
+  -outForm cert -outFile "$SIGN_DIR/leaf.cer"
+
+java -jar "$JAR" generate-app-cert \
+  -keyAlias flclash-debug -keyPwd "$APP_PASS" \
+  -issuer "C=CN,O=OpenHarmony,OU=OpenHarmony Team,CN=OpenHarmony Application CA" \
+  -issuerKeyAlias "openharmony application ca" -issuerKeyPwd "$SDK_PASS" \
+  -issuerKeystoreFile "$SDK_KS" -issuerKeystorePwd "$SDK_PASS" \
+  -subject "C=CN,O=FlClash,OU=FlClash,CN=FlClash Debug" \
+  -validity 365 -signAlg SHA256withECDSA \
+  -keystoreFile "$SIGN_DIR/flclash-debug.p12" -keystorePwd "$APP_PASS" \
+  -rootCaCertFile "$SIGN_DIR/root.cer" -subCaCertFile "$SIGN_DIR/sub.cer" \
+  -outForm certChain -outFile "$SIGN_DIR/flclash-chain.cer"
+```
+
+Profile 里的 `development-certificate` 只要叶子证书。签 HAP 时用的是上面的证书链，链的顺序是叶子、Application CA、Root CA。只拿叶子去签 HAP 会报：
 
 ```text
 ERROR: 11013004 Profile cert must a cert chain
 ```
 
-SDK 自带的 `OpenHarmony.p12` 能签过这份调试 Profile。别名是 `openharmony application release`。这个样本库的口令是公开的 `123456`，和自己的 `kettu-debug.p12` 不是一把钥匙。
+```bash
+python3 - << 'PY'
+import json, os, time, uuid
+from pathlib import Path
+sign = Path(os.environ["SIGN_DIR"])
+now = int(time.time())
+leaf = (sign / "leaf.cer").read_text().strip()
+profile = {
+    "version-name": "2.0.0",
+    "version-code": 2,
+    "uuid": str(uuid.uuid4()),
+    "validity": {"not-before": now, "not-after": now + 365 * 24 * 3600},
+    "type": "debug",
+    "bundle-info": {
+        "developer-id": "OpenHarmony",
+        "development-certificate": leaf,
+        "bundle-name": os.environ["BUNDLE"],
+        "apl": "normal",
+        "app-feature": "hos_normal_app",
+    },
+    "acls": {"allowed-acls": []},
+    "permissions": {"restricted-permissions": []},
+    "debug-info": {
+        "device-ids": [os.environ["UDID"]],
+        "device-id-type": "udid",
+    },
+    "issuer": "pki_internal",
+}
+(sign / "unsigned-profile.json").write_text(json.dumps(profile, indent=2) + "\n")
+PY
+
+java -jar "$JAR" sign-profile -mode localSign \
+  -keyAlias "openharmony application profile debug" -keyPwd "$SDK_PASS" \
+  -profileCertFile "$LIB/OpenHarmonyProfileDebug.pem" \
+  -inFile "$SIGN_DIR/unsigned-profile.json" \
+  -signAlg SHA256withECDSA \
+  -keystoreFile "$SDK_KS" -keystorePwd "$SDK_PASS" \
+  -outFile "$SIGN_DIR/flclash-debug.p7b"
+
+java -jar "$JAR" verify-profile \
+  -inFile "$SIGN_DIR/flclash-debug.p7b" \
+  -outFile "$SIGN_DIR/verified.json"
+```
+
+`verified.json` 里 `verifiedPassed` 应为 `true`，`bundle-name` 应是 `com.follow.clash`。
+
+然后写 `ohos/signing.local.json`。这个文件被 git 忽略。路径相对 `ohos/`，也可以写绝对路径。`device` 必须是 `hdc list targets` 的那一行。构建拷贝会按 `bundleName` 改包名，它必须和 Profile 里的包名相同。应用口令同时用于 keystore 和密钥别名。
 
 ```json
 {
-  "bundleName": "sh.kettu.harmonyos",
-  "certificate": "/绝对路径/app-chain.cer",
-  "profile": "/绝对路径/debug-profile.p7b",
-  "keystore": "/绝对路径/OpenHarmony.p12",
-  "keyAlias": "openharmony application release",
-  "passwordFile": "/绝对路径/ohos-debug.pass",
+  "bundleName": "com.follow.clash",
+  "certificate": "/绝对路径/flclash-chain.cer",
+  "profile": "/绝对路径/flclash-debug.p7b",
+  "keystore": "/绝对路径/flclash-debug.p12",
+  "keyAlias": "flclash-debug",
+  "passwordFile": "/绝对路径/password",
   "device": "192.168.x.x:端口"
 }
 ```
 
-`sign` 只签名，`install` 会先编译再签名再安装。
+`sign` 只签名，`install` 会先编译再签名再安装。`p12`、口令和 Profile 不要提交。
 
 ## 6. 编译和安装
 
@@ -186,5 +282,7 @@ build/ohos/tree/ohos/entry/build/default/outputs/default/entry-default-unsigned.
 **`Connect failed`，`hdc list targets` 显示 Offline，地址 ping 不通。** 无线调试端口关了。在手机上重新打开，用新的 `IP:端口` 执行 `hdc tconn`。`hdc kill` 之后也要重新 `tconn`。已签名的 HAP 还在，不用重编。
 
 **用 USB 时 `hdc list targets` 是空的。** 这台机器的 `51-harmonyos.rules` 只匹配华为 `12d1`，而且没有装进 `/etc/udev/rules.d`。无线调试不需要它。
+
+**安装被拒绝，签名本身是成功的。** Profile 里的 UDID 不是这台手机。用 `hdc shell bm get --udid` 的结果重做第 5 节里的 Profile，密钥和 `flclash-chain.cer` 不用重做。
 
 **`lib/l10n/l10n.dart` 被改写。** 鸿蒙 Flutter 跑本地化生成时，会把 `GlobalMaterialLocalizations.delegates` 展开成三条 delegate。这是生成结果，不要提交。
