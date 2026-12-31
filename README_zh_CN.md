@@ -63,7 +63,7 @@ Network Extensions 和 App Groups 两项权限。Apple
 **HarmonyOS**
 
 `.hap` 没有签名，不能直接安装。要用自己的证书和 `com.follow.clash` 的 Profile 签名，两样都在 AppGallery Connect 申请。
-申请不到这个包名的 Profile，就[改用自己的包名打包](.agents/commands.md#harmonyos)。更新要用同一份证书和 Profile 签名。
+申请不到这个包名的 Profile，就[改用自己的包名打包](.agents/commands.md#harmonyos)。在 Linux 上从源码编并装到手机，按 [ohos/LINUX.md](ohos/LINUX.md) 做。更新要用同一份证书和 Profile 签名。
 
 **Homebrew**
 

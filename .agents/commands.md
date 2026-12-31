@@ -108,7 +108,8 @@ DevEco's `ohpm`, `hvigorw` and `node` where the port's `flutter doctor` finds th
 machine first and lists what is missing.
 
 `make ohos-install` builds the HAP, signs it and installs it over the app on one phone; `dart tool/ohos.dart sign` stops
-after signing. `dart tool/ohos.dart --help` lists what both need.
+after signing. `dart tool/ohos.dart --help` lists what both need. The Linux path that actually produced a signed HAP,
+including the toolchain pins and the failures hit on the way, is `ohos/LINUX.md`.
 
 `make ohos-test` tests the extension's logic without a device or the SDK: the `.ts` files under
 `ohos/entry/src/main/ets` and `plugins/system/ohos/src/main/ets` with node 24 or later, the socket and exclusion code under `ohos/entry/src/main/cpp` with the
