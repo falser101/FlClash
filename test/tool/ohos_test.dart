@@ -181,6 +181,19 @@ void main() {
     );
   });
 
+  test('the drag-back patch names HarmonyOS beside Android', () {
+    final patched = ohosDragBackPatch.apply(
+      File(ohosDragBackPatch.file).readAsStringSync(),
+    );
+
+    expect(
+      patched,
+      contains(
+        'TargetPlatform.android || TargetPlatform.fuchsia || TargetPlatform.ohos',
+      ),
+    );
+  });
+
   test('the patch fits this checkout', () {
     final patched = sqlitePatch.apply(
       File(sqlitePatch.file).readAsStringSync(),

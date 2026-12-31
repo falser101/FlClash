@@ -119,7 +119,7 @@ Future<void> _build(List<String> arguments) async {
     checkout: checkout,
     tree: tree,
     files: _trackedFiles(),
-    patches: [sqlitePatch, ?bundlePatch(checkout)],
+    patches: [sqlitePatch, ohosDragBackPatch, ?bundlePatch(checkout)],
   );
   final flutter = Platform.environment['FLUTTER_OHOS'] ?? 'flutter';
   for (final command in [

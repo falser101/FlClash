@@ -52,6 +52,16 @@ hooks:
 dependencies:
 ''', reason: 'The sqlite3 build hook is configured there.');
 
+/// HarmonyOS Flutter adds [TargetPlatform.ohos]. A phone follows Android's
+/// drag-back slop. The name exists only in that port, so the other platforms
+/// keep the original switch.
+const ohosDragBackPatch = Patch(
+  'plugins/prism_ui/lib/drag_back.dart',
+  'case TargetPlatform.android || TargetPlatform.fuchsia:',
+  'case TargetPlatform.android || TargetPlatform.fuchsia || TargetPlatform.ohos:',
+  reason: 'HarmonyOS Flutter adds TargetPlatform.ohos.',
+);
+
 const _appManifest = 'ohos/AppScope/app.json5';
 
 /// An override given to hvigor misses a generated name, and the HAP then exits.
